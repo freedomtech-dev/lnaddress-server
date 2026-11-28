@@ -1,6 +1,7 @@
+# Container image build: runs on releases, or manually.
 name: Docker build & push
 on:
-  push:
+  workflow_dispatch:
   release:
     types: [published]
 jobs:
@@ -9,8 +10,11 @@ jobs:
       REGISTRY: ghcr.io
       IMAGENAME: ${{ github.event.repository.name }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
       name: Check out code
     - name: Docker build
       uses: mr-smithers-excellent/docker-build-push@v5

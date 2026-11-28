@@ -1,14 +1,18 @@
-FROM denoland/deno:2.1.2 AS builder
+FROM node:22-slim AS build
 WORKDIR /app
-COPY . .
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
-RUN deno compile --allow-net --allow-read --allow-env --output main --target x86_64-unknown-linux-gnu src/main.ts
-
-FROM debian:bookworm-slim AS final
+FROM node:22-slim
 WORKDIR /app
-
-COPY --from=builder /app/main /app/main
-RUN chmod +x /app/main
-
+ENV NODE_ENV=production PORT=8080
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY scripts/secret.mjs ./scripts/secret.mjs
+USER node
 EXPOSE 8080
-CMD ["/app/main"]
+CMD ["node", "dist/entry/node.js"]

@@ -1,59 +1,72 @@
-import { nip19 } from "@nostr/tools";
 import { Hono } from "hono";
-import postgres from "postgres";
-import { DOMAIN } from "./constants.ts";
-import { DB } from "./db/db.ts";
-import { logger } from "./logger.ts";
-import { NWCPool } from "./nwc/nwcPool.ts";
-import { isValid32ByteHex } from "./utils.ts";
+import { isSameOrigin } from "./auth/origin.js";
+import { type Config, publicOrigin } from "./config.js";
+import { logger } from "./logger.js";
+import { type RegistrationDeps, registerRecipient } from "./registration.js";
+import { lnurlpFilePath } from "./well-known/document.js";
 
-export function createUsersApp(db: DB, nwcPool: NWCPool) {
+/**
+ * `POST /users` (FR-1). Authenticated like every other non-callback route
+ * (FR-5); shares its intake logic with the admin page via registerRecipient.
+ *
+ * Returns the document to publish — nothing is stored server-side.
+ */
+export function createUsersApp(
+  config: Config,
+  verifyPermissions?: RegistrationDeps["verifyPermissions"],
+) {
   const hono = new Hono();
 
   hono.post("/", async (c) => {
-    try {
-      logger.debug("create user", {});
+    logger.debug("create user", {});
 
-      const createUserRequest: { connectionSecret: string; username?: string, nostrPubkey: string } =
-        await c.req.json();
-
-      if (!createUserRequest.connectionSecret) {
-        return c.text("no connection secret provided", 400);
-      }
-
-      let nostrPubkey = createUserRequest.nostrPubkey
-      if (!nostrPubkey) {
-        return c.text("no nostr pubkey provided", 400);
-      }
-
-      if (nostrPubkey.startsWith("npub")) {
-        nostrPubkey = nip19.decode(nostrPubkey).data as string
-      }
-
-      if (!isValid32ByteHex(nostrPubkey)) {
-        return c.text("invalid nostr pubkey provided", 400);
-      }
-
-      const user = await db.createUser(
-        createUserRequest.connectionSecret,
-        createUserRequest.username,
-        nostrPubkey
-      );
-
-      const lightningAddress = user.username + "@" + DOMAIN;
-
-      nwcPool.subscribeUser(createUserRequest.connectionSecret, user.id);
-
-      return c.json({
-        lightningAddress,
-      });
-    } catch (error) {
-      let reason = "" + error
-      if (error instanceof postgres.PostgresError && error.constraint_name === "users_username_unique") {
-        reason = "Username has already been taken"
-      }
-      return c.json({ status: "ERROR", reason });
+    // Defence in depth behind the SameSite=Strict session cookie: a browser
+    // form cannot reach this endpoint cross-site, and neither can a request
+    // that lies about its content type.
+    if (!isSameOrigin(c.req.raw)) {
+      return c.json({ status: "ERROR", reason: "cross-origin request rejected" }, 403);
     }
+    if (!c.req.header("Content-Type")?.toLowerCase().includes("application/json")) {
+      return c.json(
+        { status: "ERROR", reason: "Content-Type must be application/json" },
+        415,
+      );
+    }
+
+    let body: {
+      connectionSecret?: string;
+      username?: string;
+      nostrPubkey?: string;
+      addressDomain?: string;
+    };
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ status: "ERROR", reason: "invalid JSON body" }, 400);
+    }
+
+    const result = await registerRecipient(
+      { keys: config.keys, baseUrl: publicOrigin(config, c.req.raw), verifyPermissions },
+      {
+        connectionSecret: body?.connectionSecret ?? "",
+        username: body?.username,
+        nostrPubkey: body?.nostrPubkey,
+        addressDomain: body?.addressDomain ?? "",
+      },
+    );
+
+    if (!result.ok) {
+      return c.json({ status: "ERROR", reason: result.reason }, result.status);
+    }
+
+    return c.json({
+      lightningAddress: `${result.username}@${result.addressDomain}`,
+      username: result.username,
+      path: lnurlpFilePath(result.username),
+      document: result.document,
+      ...(result.nostrPubkey ? { nip05: { [result.username]: result.nostrPubkey } } : {}),
+    });
   });
+
   return hono;
 }

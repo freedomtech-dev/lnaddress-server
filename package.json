@@ -1,0 +1,31 @@
+{
+  "name": "lite",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/entry/node.js",
+    "dev": "tsx watch src/entry/node.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "secret": "node scripts/secret.mjs",
+    "e2e": "node scripts/e2e.mjs node"
+  },
+  "dependencies": {
+    "@getalby/sdk": "^9.0.0",
+    "@hono/node-server": "^2.1.7",
+    "hono": "^4.13.18",
+    "nostr-tools": "^2.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "ws": "^8.22.2"
+  }
+}

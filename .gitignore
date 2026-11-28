@@ -1,3 +1,5 @@
-.env
-alby-lite.db*
 node_modules
+dist
+.env
+.env.local
+.wrangler

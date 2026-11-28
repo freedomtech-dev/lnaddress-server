@@ -1,0 +1,7 @@
+# Cloudflare Workers (optional). Deploy with:
+#   npx wrangler secret put SECRET
+#   npx wrangler deploy
+name = "lite"
+main = "src/entry/worker.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
